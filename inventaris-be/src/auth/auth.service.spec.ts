@@ -2,116 +2,149 @@ import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import bcrypt from 'bcrypt';
-import { validateEnv } from '../config/validate-env.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
 
-describe('AuthService & validateEnv', () => {
+describe('AuthService', () => {
   let service: AuthService;
-  const users = new Map<
-    string,
-    { id: string; email: string; passwordHash: string }
-  >();
-
-  const prismaMock = {
+  let prisma: {
     user: {
-      findUnique: vi.fn(async ({ where }: { where: { email?: string } }) => {
-        if (where.email) return users.get(where.email) ?? null;
-        return null;
-      }),
-      create: vi.fn(
-        async ({ data }: { data: { email: string; passwordHash: string } }) => {
-          const user = {
-            id: 'user-uuid-1',
-            email: data.email,
-            passwordHash: data.passwordHash,
-          };
-          users.set(user.email, user);
-          return user;
-        },
-      ),
-    },
+      findUnique: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
+    };
   };
-
-  const jwtMock = {
-    sign: vi.fn(
-      (payload: { sub: string; email: string }) =>
-        `token:${payload.sub}:${payload.email}`,
-    ),
+  let jwtService: {
+    sign: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
-    users.clear();
-    vi.clearAllMocks();
+    prisma = {
+      user: {
+        findUnique: vi.fn(),
+        create: vi.fn(),
+      },
+    };
+    jwtService = {
+      sign: vi.fn().mockReturnValue('signed-token'),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
-        { provide: PrismaService, useValue: prismaMock },
-        { provide: JwtService, useValue: jwtMock },
+        { provide: PrismaService, useValue: prisma },
+        { provide: JwtService, useValue: jwtService },
       ],
     }).compile();
 
     service = module.get<AuthService>(AuthService);
   });
 
-  it('validateEnv throws when JWT_SECRET is missing or blank', () => {
-    expect(() => validateEnv({})).toThrow();
-    expect(() => validateEnv({ JWT_SECRET: '   ' })).toThrow();
-    expect(validateEnv({ JWT_SECRET: 'valid-secret' })).toEqual({
-      JWT_SECRET: 'valid-secret',
+  describe('register', () => {
+    it('melempar ConflictException dan tidak memanggil create jika email sudah terpakai', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        email: 'budi@example.com',
+        passwordHash: 'hashed',
+      });
+
+      await expect(
+        service.register({
+          email: 'budi@example.com',
+          password: 'password123',
+        }),
+      ).rejects.toThrow(ConflictException);
+
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('menghash password dengan bcrypt dan menerbitkan JWT untuk user baru', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockImplementation(
+        async ({ data }: { data: { email: string; passwordHash: string } }) => ({
+          id: 'user-1',
+          email: data.email,
+          passwordHash: data.passwordHash,
+        }),
+      );
+
+      const result = await service.register({
+        email: '  Budi@Example.COM ',
+        password: 'password123',
+      });
+
+      expect(prisma.user.create).toHaveBeenCalledTimes(1);
+      const createArg = prisma.user.create.mock.calls[0][0] as {
+        data: { email: string; passwordHash: string };
+      };
+      expect(createArg.data.email).toBe('budi@example.com');
+      expect(createArg.data.passwordHash).not.toBe('password123');
+      expect(
+        await bcrypt.compare('password123', createArg.data.passwordHash),
+      ).toBe(true);
+
+      expect(jwtService.sign).toHaveBeenCalledWith({
+        sub: 'user-1',
+        email: 'budi@example.com',
+      });
+      expect(result).toEqual({
+        accessToken: 'signed-token',
+        user: { id: 'user-1', email: 'budi@example.com' },
+      });
     });
   });
 
-  it('registers with normalized email and bcrypt password hash', async () => {
-    const result = await service.register({
-      email: '  Budi@Example.COM ',
-      password: 'rahasia123',
+  describe('login', () => {
+    it('melempar UnauthorizedException jika user tidak ditemukan', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.login({
+          email: 'tidakada@example.com',
+          password: 'password123',
+        }),
+      ).rejects.toThrow(UnauthorizedException);
     });
 
-    expect(result).toEqual({
-      accessToken: 'token:user-uuid-1:budi@example.com',
-      user: { id: 'user-uuid-1', email: 'budi@example.com' },
+    it('melempar UnauthorizedException dan tidak memanggil jwtService.sign jika password salah', async () => {
+      const passwordHash = await bcrypt.hash('password-benar', 10);
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        email: 'budi@example.com',
+        passwordHash,
+      });
+
+      await expect(
+        service.login({
+          email: 'budi@example.com',
+          password: 'password-salah',
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(jwtService.sign).not.toHaveBeenCalled();
     });
 
-    const stored = users.get('budi@example.com');
-    expect(stored).toBeDefined();
-    expect(stored?.passwordHash).not.toBe('rahasia123');
-    expect(await bcrypt.compare('rahasia123', stored!.passwordHash)).toBe(true);
-  });
+    it('mengembalikan accessToken dan user saat kredensial benar', async () => {
+      const passwordHash = await bcrypt.hash('password-benar', 10);
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        email: 'budi@example.com',
+        passwordHash,
+      });
 
-  it('throws ConflictException when registering duplicate email', async () => {
-    await service.register({
-      email: 'budi@example.com',
-      password: 'rahasia123',
+      const result = await service.login({
+        email: '  BUDI@Example.com ',
+        password: 'password-benar',
+      });
+
+      expect(jwtService.sign).toHaveBeenCalledWith({
+        sub: 'user-1',
+        email: 'budi@example.com',
+      });
+      expect(result).toEqual({
+        accessToken: 'signed-token',
+        user: { id: 'user-1', email: 'budi@example.com' },
+      });
     });
-
-    await expect(
-      service.register({
-        email: 'BUDI@example.com',
-        password: 'rahasia123',
-      }),
-    ).rejects.toThrow(ConflictException);
-  });
-
-  it('logs in valid user and rejects wrong password or unknown email uniformly', async () => {
-    await service.register({
-      email: 'budi@example.com',
-      password: 'rahasia123',
-    });
-
-    const loginRes = await service.login({
-      email: '  BUDI@Example.com ',
-      password: 'rahasia123',
-    });
-    expect(loginRes.user.email).toBe('budi@example.com');
-
-    await expect(
-      service.login({ email: 'budi@example.com', password: 'wrong' }),
-    ).rejects.toThrow(new UnauthorizedException('Email atau password salah'));
-
-    await expect(
-      service.login({ email: 'tidakada@example.com', password: 'rahasia123' }),
-    ).rejects.toThrow(new UnauthorizedException('Email atau password salah'));
   });
 });

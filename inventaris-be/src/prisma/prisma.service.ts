@@ -6,6 +6,10 @@ export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy
 {
+  constructor() {
+    super({ log: process.env.PRISMA_LOG_QUERY === 'true' ? ['query'] : [] });
+  }
+
   async onModuleInit() {
     await this.$connect();
   }
