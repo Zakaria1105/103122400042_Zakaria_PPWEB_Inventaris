@@ -9,7 +9,8 @@ import {
   UNAUTHORIZED_EVENT,
 } from "./auth";
 import { AuthPage } from "./AuthPage";
-import type { Category, Product, ProductInput } from "./types";
+import { AiProductComposer } from "./AiProductComposer";
+import type { Category, ParsedProduct, Product, ProductInput } from "./types";
 import "./App.css";
 import "./auth.css";
 
@@ -48,6 +49,7 @@ function Inventory({ email, onLogout }: InventoryProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [newCategory, setNewCategory] = useState("");
   const [error, setError] = useState("");
+  const [aiNotice, setAiNotice] = useState("");
 
   async function loadCategories() {
     setCategories(await api.getCategories());
@@ -85,6 +87,7 @@ function Inventory({ email, onLogout }: InventoryProps) {
       else await api.createProduct(form);
       setForm(emptyForm);
       setEditingId(null);
+      setAiNotice("");
       await Promise.all([loadProducts(), loadCategories()]);
     } catch (err) {
       setError(toMessage(err));
@@ -93,6 +96,7 @@ function Inventory({ email, onLogout }: InventoryProps) {
 
   function startEdit(p: Product) {
     setEditingId(p.id);
+    setAiNotice("");
     setForm({
       name: p.name,
       sku: p.sku,
@@ -107,7 +111,24 @@ function Inventory({ email, onLogout }: InventoryProps) {
 
   function cancelEdit() {
     setEditingId(null);
+    setAiNotice("");
     setForm(emptyForm);
+  }
+
+  function handleAiParsed(draft: ParsedProduct) {
+    setEditingId(null);
+    setForm({
+      name: draft.name,
+      sku: draft.sku ?? "",
+      description: draft.description ?? "",
+      price: draft.price ?? 0,
+      stock: draft.stock ?? 0,
+      minStock: draft.minStock ?? 5,
+      categoryId: draft.categoryId ?? "",
+    });
+    setAiNotice(
+      "Draft produk dari AI telah diisikan ke form. Tinjau dan lengkapi data sebelum menyimpan.",
+    );
   }
 
   async function handleDeleteProduct(p: Product) {
@@ -191,8 +212,18 @@ function Inventory({ email, onLogout }: InventoryProps) {
         </div>
       </section>
 
+      <AiProductComposer onParsed={handleAiParsed} />
+
       <section className="card">
         <h2>{editingId ? "Edit Produk" : "Tambah Produk"}</h2>
+        {aiNotice && (
+          <div className="info" role="status">
+            <span>{aiNotice}</span>
+            <button type="button" onClick={() => setAiNotice("")}>
+              ×
+            </button>
+          </div>
+        )}
         <form className="grid" onSubmit={handleSubmit}>
           <label>
             Nama

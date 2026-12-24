@@ -128,3 +128,26 @@ POST {{baseUrl}}/auth/login
 Content-Type: application/json
 
 { "email": "budi@example.com", "password": "rahasia123" }
+
+### --- AI PARSE PRODUCT (GEMINI) ---
+
+### 19. POST /ai/parse-product tanpa token -> 401
+POST {{baseUrl}}/ai/parse-product
+Content-Type: application/json
+
+{ "text": "Tambah Indomie Goreng stok 50 harga 3500" }
+
+### 20. POST /ai/parse-product dengan input terlalu pendek -> 400
+POST {{baseUrl}}/ai/parse-product
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{ "text": "ab" }
+
+### 21. POST /ai/parse-product dengan token valid & kalimat lengkap -> 200
+POST {{baseUrl}}/ai/parse-product
+Authorization: Bearer {{login.response.body.accessToken}}
+Content-Type: application/json
+
+{ "text": "Tambah Indomie Goreng stok 50 harga 3500 kategori makanan, sku IND-001, stok minimum 10" }
+

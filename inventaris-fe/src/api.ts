@@ -1,5 +1,5 @@
 import { clearSession, getToken, UNAUTHORIZED_EVENT } from "./auth";
-import type { Category, Product, ProductInput } from "./types";
+import type { Category, ParsedProduct, Product, ProductInput } from "./types";
 
 const BASE_URL = "http://localhost:3001";
 
@@ -104,5 +104,11 @@ export const api = {
     }),
   deleteProduct: (id: string) =>
     request<void>(`/products/${id}`, { method: "DELETE" }),
+
+  parseProduct: (text: string) =>
+    request<ParsedProduct>("/ai/parse-product", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
 };
 

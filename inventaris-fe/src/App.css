@@ -39,11 +39,26 @@ h2 {
 }
 input,
 select,
+textarea,
 button {
   font: inherit;
   padding: 8px 10px;
   border-radius: 6px;
   border: 1px solid #8886;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.ai-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ai-composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
 }
 button {
   cursor: pointer;
@@ -122,6 +137,22 @@ td {
   justify-content: space-between;
 }
 .error button {
+  background: transparent;
+  color: inherit;
+  border: none;
+}
+.info {
+  background: #2563eb1a;
+  border: 1px solid #2563eb;
+  padding: 10px 14px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.info button {
   background: transparent;
   color: inherit;
   border: none;
